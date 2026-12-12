@@ -10,9 +10,9 @@ into their own loader.
 > This exists to teach how **scantime (static) signature evasion** works and, just as
 > importantly, **where it fails**. Use it only in an isolated VM you own, with payloads
 > **you** generated, against machines you are explicitly authorized to test. XOR is **not**
-> cryptography — it defeats trivial on-disk signature scanning and nothing else.
+> cryptography - it defeats trivial on-disk signature scanning and nothing else.
 >
-> **Never upload samples to VirusTotal** — it shares your files with every AV vendor and
+> **Never upload samples to VirusTotal** - it shares your files with every AV vendor and
 > burns the technique (and, on a real engagement, is an OPSEC incident). Scan locally. See
 > [`demo.md`](demo.md).
 
@@ -20,7 +20,7 @@ into their own loader.
 
 1. **Static signatures** live in the bytes on disk. XOR scrambles them, so a naive scanner
    no longer matches.
-2. **Self-brute-forcing key** — the key is *not* embedded (that would be its own signature).
+2. **Self-brute-forcing key** - the key is *not* embedded (that would be its own signature).
    The loader tries all 256 single-byte values until a known marker decrypts, recovering the
    key. Tiny key space is the point: it stops *static* scanning, not *behavioral* detection.
 3. **Behavioral detection still wins.** Once the payload decrypts and runs, the loader's
@@ -28,34 +28,34 @@ into their own loader.
    exactly what EDR watches. **Encrypting the file hides the bytes, not the behavior.** That
    gap is the whole lesson.
 
-## Before vs After — static detection
+## Before vs After - static detection
 
 A raw payload is flagged by multiple AV engines on static scan; the same payload
 after BLØBCULT encryption is **not flagged on disk**. The XOR transform destroys
 the byte-pattern signatures scanners rely on.
 
-### Before — raw payload (9/68 engines flag it)
+### Before - raw payload (9/68 engines flag it)
 
-![Before — raw payload flagged by 9 AV engines](docs/images/before-detection.png)
+![Before - raw payload flagged by 9 AV engines](docs/images/before-detection.png)
 
 A raw payload gets flagged by CrowdStrike, DeepInstinct, Elastic, SentinelOne,
-and others — standard static signature matching on known byte patterns.
+and others - standard static signature matching on known byte patterns.
 
-### After — BLØBCULT encrypted payload (0 detections)
+### After - BLØBCULT encrypted payload (0 detections)
 
 The same payload after BLØBCULT encryption: **0 static detections**. XOR
-scrambles every byte-pattern signature the scanners rely on — the file looks
+scrambles every byte-pattern signature the scanners rely on - the file looks
 like random data on disk.
-![Before — raw payload flagged by 9 AV engines](docs/images/after_enc.png)
+![Before - raw payload flagged by 9 AV engines](docs/images/after_enc.png)
 > **This is the whole lesson.** Static evasion works because scanners pattern-match
 > *bytes on disk*. XOR changes those bytes. But once the loader decrypts and runs the
 > payload, the **behavior** (VirtualAlloc → VirtualProtect → CreateThread, PEB walk)
-> is exactly what EDR watches — and that still gets caught. Encrypting the file hides
+> is exactly what EDR watches - and that still gets caught. Encrypting the file hides
 > the bytes, not the behavior.
 
 Reproduce it yourself with `demo.ps1` (uses the harmless EICAR test string, no real
-payload needed) or with your own lab shellcode — see [`demo.md`](demo.md). **Never
-upload samples to VirusTotal** — it shares your files with every vendor and burns the
+payload needed) or with your own lab shellcode - see [`demo.md`](demo.md). **Never
+upload samples to VirusTotal** - it shares your files with every vendor and burns the
 technique.
 
 ## Build
@@ -84,7 +84,7 @@ blobcult <key | gen-SIZE> <input.bin> <out.bin> [-p] [-q] [-t]
 | `input.bin` | raw payload to encrypt (shellcode `.bin`, **not** an `.exe`) |
 | `out.bin` | encrypted output (the key is written to `Key.bin`) |
 | `-p` | also print plaintext components |
-| `-q` | quiet — omit the (large) shellcode hex dump |
+| `-q` | quiet - omit the (large) shellcode hex dump |
 | `-t` | **execute** the decrypted payload locally (VM only!) |
 
 ```bash
@@ -94,7 +94,7 @@ blobcult gen-32 payload.bin payload_enc.bin -q
 
 `-t` runs the payload via a W^X loader (`VirtualAlloc` RW → `VirtualProtect` RX →
 `CreateThread`). Only use it on **raw shellcode you generated**, in a VM. It does **not**
-work on a PE/`.exe` — those need a real loader, not a raw thread entry.
+work on a PE/`.exe` - those need a real loader, not a raw thread entry.
 
 ## Layout
 
@@ -116,5 +116,5 @@ demo.md           the scantime-vs-behavioral lesson plan + ATT&CK mapping
 
 ## Map to MITRE ATT&CK
 
-- **T1027** Obfuscated Files or Information — what the encryptor demonstrates.
-- **T1055 / T1106** in-memory execution / native API — what the loader + bootstrap trip.
+- **T1027** Obfuscated Files or Information - what the encryptor demonstrates.
+- **T1055 / T1106** in-memory execution / native API - what the loader + bootstrap trip.
