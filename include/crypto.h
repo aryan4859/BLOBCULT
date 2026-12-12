@@ -7,10 +7,16 @@
  * Original[0] is forced to HintByte so the loader brute-forces KeyByte from
  * Encrypted[0]. XOR is not cryptography. Lab use only. */
 
-/* Repeating-key XOR over data, in place (shellcode body). */
+/* Repeating-key XOR over data, in place (shellcode body). Walks the key in
+ * blocks so the hot loop has no per-byte modulo (integer division). */
 static void Xor(PBYTE data, SIZE_T dataLen, PBYTE key, SIZE_T keyLen) {
     if (!keyLen) { return; }
-    for (SIZE_T i = 0; i < dataLen; i++) { data[i] ^= key[i % keyLen]; }
+    for (SIZE_T offset = 0; offset < dataLen; ) {
+        SIZE_T block = dataLen - offset;
+        if (block > keyLen) { block = keyLen; }
+        for (SIZE_T i = 0; i < block; i++) { data[offset + i] ^= key[i]; }
+        offset += block;
+    }
 }
 
 /* Generate a random plaintext key (Original[0]=HintByte) and its encrypted form.

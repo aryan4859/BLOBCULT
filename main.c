@@ -90,6 +90,7 @@ BOOL TestPayload(PBYTE EncryptedShellcode, PBYTE EncryptedKey, SIZE_T PayloadSiz
         apierror("CreateThread"); VirtualFree(pExec, 0, MEM_RELEASE); return FALSE;
     }
     info("Created thread %ld. Waiting for it to finish...", dwThreadId);
+    fflush(stdout);                             /* keep output if the payload crashes */
 
     WaitForSingleObject(hThread, INFINITE);
     CloseHandle(hThread);
@@ -118,6 +119,7 @@ VOID SetOptionalArguments(POPTIONS_LIST pOptionsList, INT argc, CHAR* argv[]) {
 
 int main(int argc, char* argv[]) {
     SetConsoleOutputCP(CP_UTF8);                 /* render the banner's box-drawing/Ø glyphs */
+    setvbuf(stdout, NULL, _IOFBF, 1 << 20);      /* one big buffer for multi-MB hex dumps */
     printf("%s", Banner);                        /* never pass fixed text as a format string */
 
     if (argc < 4) {
@@ -152,7 +154,7 @@ int main(int argc, char* argv[]) {
 
     /* Detect the "gen" prefix (case-insensitive) without mutating KeyCommand. */
     CHAR Command[4] = { 0 };
-    for (int i = 0; i < 3; i++) { Command[i] = (CHAR)tolower((unsigned char)KeyCommand[i]); }
+    for (int i = 0; i < 3 && KeyCommand[i]; i++) { Command[i] = (CHAR)tolower((unsigned char)KeyCommand[i]); }
 
     if (strcmp(Command, "gen") == 0) {
         GenKey = TRUE;
