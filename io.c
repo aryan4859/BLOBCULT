@@ -4,7 +4,8 @@
  * Returns the buffer (caller frees) and sets *OutContentSize, or NULL on error. */
 LPVOID ReadFileContents(LPCSTR lpFilePath, SIZE_T* OutContentSize) {
     HANDLE hFile = CreateFileA(lpFilePath, GENERIC_READ, FILE_SHARE_READ, NULL,
-                               OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+                               OPEN_EXISTING,
+                               FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, NULL);
     if (hFile == INVALID_HANDLE_VALUE) { apierror("CreateFileA"); return NULL; }
 
     LARGE_INTEGER FileSize = { 0 };
@@ -46,7 +47,8 @@ BOOL WriteFileContents(LPCSTR lpFilePath, LPCVOID FileContents, SIZE_T SizeOfCon
     }
 
     HANDLE hFile = CreateFileA(lpFilePath, GENERIC_WRITE, 0, NULL,
-                               CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+                               CREATE_ALWAYS,
+                               FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, NULL);
     if (hFile == INVALID_HANDLE_VALUE) { apierror("CreateFileA"); return FALSE; }
 
     DWORD BytesWritten = 0;

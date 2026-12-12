@@ -1,22 +1,82 @@
 #pragma once
 #include "utils.h"
 
+/* SSE2 is guaranteed on x64 and present on virtually every 32-bit CPU since
+ * 2001; the scalar path remains for toolchains/CPUs without it. GCC builds
+ * without -msse2 (e.g. 32-bit MinGW) still get the vector kernel through a
+ * target-attributed function, guarded by a runtime CPU check. */
+#if defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
+#include <emmintrin.h>
+#define XOR_HAVE_SSE2 1
+#elif defined(__GNUC__) && (defined(__i386__) || defined(__x86_64__))
+#include <emmintrin.h>
+#define XOR_SSE2_RUNTIME 1
+#endif
+
 /* Key transform (inverse of DecryptKey in main.c):
  *   Encrypted[i] = (Original[i] + i) ^ KeyByte
  *   Original[i]  = (Encrypted[i] ^ KeyByte) - i
  * Original[0] is forced to HintByte so the loader brute-forces KeyByte from
  * Encrypted[0]. XOR is not cryptography. Lab use only. */
 
-/* Repeating-key XOR over data, in place (shellcode body). Walks the key in
- * blocks so the hot loop has no per-byte modulo (integer division). */
-static void Xor(PBYTE data, SIZE_T dataLen, PBYTE key, SIZE_T keyLen) {
-    if (!keyLen) { return; }
+/* Scalar repeating-key XOR: walks the key in blocks so the hot loop has no
+ * per-byte modulo (integer division). Also the fallback without SSE2. */
+static void XorScalar(PBYTE data, SIZE_T dataLen, PBYTE key, SIZE_T keyLen) {
     for (SIZE_T offset = 0; offset < dataLen; ) {
         SIZE_T block = dataLen - offset;
         if (block > keyLen) { block = keyLen; }
         for (SIZE_T i = 0; i < block; i++) { data[offset + i] ^= key[i]; }
         offset += block;
     }
+}
+
+/* Vector kernel. Expands the key into a stream of length lcm(keyLen, 16), so
+ * every 16-byte load stays in phase with the repeating key and in bounds.
+ * Returns FALSE if the temporary stream could not be allocated. */
+#if defined(XOR_HAVE_SSE2) || defined(XOR_SSE2_RUNTIME)
+#ifdef XOR_SSE2_RUNTIME
+__attribute__((target("sse2")))
+#endif
+static BOOL XorSse2(PBYTE data, SIZE_T dataLen, PBYTE key, SIZE_T keyLen) {
+    SIZE_T a = keyLen, b = 16;
+    while (b) { SIZE_T t = a % b; a = b; b = t; }       /* a = gcd(keyLen, 16) */
+    SIZE_T period = (keyLen / a) * 16;                  /* lcm, multiple of 16 */
+
+    PBYTE stream = (PBYTE)malloc(period);
+    if (!stream) { return FALSE; }
+    for (SIZE_T i = 0; i < period; i++) { stream[i] = key[i % keyLen]; }
+
+    SIZE_T pos = 0, kpos = 0;
+    for (; pos + 16 <= dataLen; pos += 16) {
+        __m128i Data = _mm_loadu_si128((const __m128i*)(data + pos));
+        __m128i Key  = _mm_loadu_si128((const __m128i*)(stream + kpos));
+        _mm_storeu_si128((__m128i*)(data + pos), _mm_xor_si128(Data, Key));
+        kpos += 16;
+        if (kpos == period) { kpos = 0; }
+    }
+    for (; pos < dataLen; pos++) { data[pos] ^= key[pos % keyLen]; }
+
+    free(stream);
+    return TRUE;
+}
+#endif
+
+/* Repeating-key XOR over data, in place (shellcode body). Picks the SSE2 kernel
+ * when the CPU supports it, otherwise the scalar block walk. */
+static void Xor(PBYTE data, SIZE_T dataLen, PBYTE key, SIZE_T keyLen) {
+    if (!keyLen) { return; }
+
+#if defined(XOR_HAVE_SSE2) || defined(XOR_SSE2_RUNTIME)
+    if (keyLen <= 4096 && dataLen >= 16
+#ifdef XOR_SSE2_RUNTIME
+        && IsProcessorFeaturePresent(PF_XMMI64_INSTRUCTIONS_AVAILABLE)
+#endif
+    ) {
+        if (XorSse2(data, dataLen, key, keyLen)) { return; }
+    }
+#endif
+
+    XorScalar(data, dataLen, key, keyLen);
 }
 
 /* Generate a random plaintext key (Original[0]=HintByte) and its encrypted form.

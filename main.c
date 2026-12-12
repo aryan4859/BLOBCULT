@@ -7,8 +7,8 @@
 #include <io.h>
 #include <fcntl.h>
 
-/* Size of a boolean option flag, including NUL (e.g. "-p"). */
-#define OPTIONAL_ARGUMENT_SIZE (SIZE_T)3
+/* Size of a boolean option flag, including NUL (e.g. "-ps"). */
+#define OPTIONAL_ARGUMENT_SIZE (SIZE_T)4
 
 /* First index in argv[] that may hold an optional flag (after key/in/out). */
 #define FIRST_OPTION_ARG 4
@@ -24,6 +24,8 @@ typedef struct _OPTIONS_LIST {
     OPT PrintPlainText;
     OPT QuietMode;
     OPT TestPayload;
+    OPT CArrayOnly;
+    OPT PowerShellOnly;
 } OPTIONS_LIST, * POPTIONS_LIST;
 
 #define OPTIONS_COUNT (sizeof(OPTIONS_LIST) / sizeof(OPT))
@@ -139,14 +141,21 @@ int main(int argc, char* argv[]) {
     }
 
     OPTIONS_LIST OptList = {
-        .PrintPlainText = { "-p", FALSE },      /* print plaintext key & shellcode */
-        .QuietMode      = { "-q", FALSE },      /* suppress shellcode output        */
-        .TestPayload    = { "-t", FALSE },      /* execute payload locally          */
+        .PrintPlainText  = { "-p",  FALSE },    /* print plaintext key & shellcode  */
+        .QuietMode       = { "-q",  FALSE },    /* suppress shellcode output        */
+        .TestPayload     = { "-t",  FALSE },    /* execute payload locally          */
+        .CArrayOnly      = { "-c",  FALSE },    /* emit only the C array            */
+        .PowerShellOnly  = { "-ps", FALSE },    /* emit only the PowerShell array   */
     };
 
     if (argc >= 5) {
         SetOptionalArguments(&OptList, argc, argv);
     }
+
+    /* Default is both output formats; -c / -ps narrow it to one. */
+    BOOL ShowBoth = !OptList.CArrayOnly.Active && !OptList.PowerShellOnly.Active;
+    BOOL ShowCArray = ShowBoth || OptList.CArrayOnly.Active;
+    BOOL ShowPowerShell = ShowBoth || OptList.PowerShellOnly.Active;
 
     /* argv[1] is either "gen-NNNN" (generate a key) or the literal key to use. */
     CHAR*  KeyCommand       = argv[1];
@@ -221,13 +230,15 @@ int main(int argc, char* argv[]) {
     if (OptList.PrintPlainText.Active) {
         printf("\n<><><><><><><><><><><><><><><><><><> Plaintext Components <><><><><><><><><><><><><><><><><><>\n");
         PrintHexArray(OriginalKey, KeySize, "key");
-        if (!OptList.QuietMode.Active) { PrintHexArray(pShellcode, ShellcodeSize, "shellcode"); }
+        if (!OptList.QuietMode.Active && ShowCArray) {
+            PrintHexArray(pShellcode, ShellcodeSize, "shellcode");
+        }
     }
     printf("\n<><><><><><><><><><><><><><><><><><> Encrypted Components <><><><><><><><><><><><><><><><><><>");
     PrintHexArray(EncryptedKey, KeySize, "key");
     if (!OptList.QuietMode.Active) {
-        PrintHexArray(EncryptedShellcode, ShellcodeSize, "shellcode");
-        PrintShellcodePowerShell(EncryptedShellcode, ShellcodeSize);
+        if (ShowCArray) { PrintHexArray(EncryptedShellcode, ShellcodeSize, "shellcode"); }
+        if (ShowPowerShell) { PrintShellcodePowerShell(EncryptedShellcode, ShellcodeSize); }
     }
 
     printf("\n");

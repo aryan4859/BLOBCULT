@@ -70,11 +70,13 @@ cl /utf-8 /O2 main.c io.c terminal.c /Fe:blobcult.exe   # MSVC
 ```
 Toolchain defines (`_WIN32_WINNT`, `__USE_MINGW_ANSI_STDIO`) are baked into
 `include/utils.h`, so a plain `gcc *.c` works on old msvcrt MinGW, UCRT MinGW, and MSVC.
+The XOR kernel uses SSE2 when the CPU supports it (runtime-checked), with a portable
+scalar fallback.
 
 ## Usage
 
 ```
-blobcult <key | gen-SIZE> <input.bin> <out.bin> [-p] [-q] [-t]
+blobcult <key | gen-SIZE> <input.bin> <out.bin> [-p] [-q] [-t] [-c|-ps]
 ```
 
 | Arg | Meaning |
@@ -86,6 +88,10 @@ blobcult <key | gen-SIZE> <input.bin> <out.bin> [-p] [-q] [-t]
 | `-p` | also print plaintext components |
 | `-q` | quiet — omit the (large) shellcode hex dump |
 | `-t` | **execute** the decrypted payload locally (VM only!) |
+| `-c` | emit only the C byte-array form of the shellcode |
+| `-ps` | emit only the PowerShell byte-array form |
+
+Without `-c`/`-ps`, both output forms are printed. Use one flag to halve the dump.
 
 ```bash
 # generate shellcode in your lab, then:
