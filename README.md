@@ -81,7 +81,7 @@ blobcult <key | gen-SIZE> <input.bin> <out.bin> [-p] [-q] [-t] [-c|-ps]
 
 | Arg | Meaning |
 |-----|---------|
-| `gen-SIZE` | generate a random SIZE-byte key (e.g. `gen-128`) |
+| `gen-SIZE` | generate a random SIZE-byte key, `SIZE` 1-9999 decimal (e.g. `gen-128`) |
 | `<key>` | or pass a literal key string to use |
 | `input.bin` | raw payload to encrypt (shellcode `.bin`, **not** an `.exe`) |
 | `out.bin` | encrypted output (the key is written to `Key.bin`) |

@@ -13,6 +13,13 @@
 /* First index in argv[] that may hold an optional flag (after key/in/out). */
 #define FIRST_OPTION_ARG 4
 
+/* gen-SIZE grammar: "gen-" (case-insensitive) followed by 1-4 decimal digits.
+ * Max key size matches the historical 4-digit/8-char limit. */
+#define BLOBCULT_GEN_PREFIX      "gen-"
+#define BLOBCULT_GEN_PREFIX_LEN  4
+#define BLOBCULT_GEN_MAX_DIGITS  4
+#define BLOBCULT_MAX_KEY_SIZE    ((SIZE_T)9999)
+
 /* A boolean command-line option. */
 typedef struct BOOL_OPTION {
     char Flag[OPTIONAL_ARGUMENT_SIZE];
@@ -122,6 +129,33 @@ VOID SetOptionalArguments(POPTIONS_LIST pOptionsList, INT argc, CHAR* argv[]) {
     }
 }
 
+/* Case-insensitive check for the "gen-" command prefix. */
+static BOOL HasGenPrefix(const CHAR* Arg) {
+    static const CHAR Prefix[] = BLOBCULT_GEN_PREFIX;
+    for (SIZE_T i = 0; i < BLOBCULT_GEN_PREFIX_LEN; i++) {
+        if (Arg[i] == '\0' || tolower((unsigned char)Arg[i]) != Prefix[i]) { return FALSE; }
+    }
+    return TRUE;
+}
+
+/* Parse "gen-SIZE": 1-4 ASCII decimal digits with value 1..BLOBCULT_MAX_KEY_SIZE.
+ * Caller must check HasGenPrefix() first. */
+static BOOL ParseKeySize(const CHAR* Arg, SIZE_T* OutKeySize) {
+    const CHAR* Digits = Arg + BLOBCULT_GEN_PREFIX_LEN;
+    if (*Digits == '\0') { return FALSE; }
+
+    SIZE_T Value = 0;
+    SIZE_T DigitCount = 0;
+    for (; *Digits != '\0'; Digits++) {
+        if (*Digits < '0' || *Digits > '9') { return FALSE; }
+        if (++DigitCount > BLOBCULT_GEN_MAX_DIGITS) { return FALSE; }
+        Value = Value * 10 + (SIZE_T)(*Digits - '0');
+    }
+    if (Value == 0 || Value > BLOBCULT_MAX_KEY_SIZE) { return FALSE; }
+    *OutKeySize = Value;
+    return TRUE;
+}
+
 int main(int argc, char* argv[]) {
     SetConsoleOutputCP(CP_UTF8);                 /* render the banner's box-drawing/Ø glyphs */
 
@@ -157,9 +191,9 @@ int main(int argc, char* argv[]) {
     BOOL ShowCArray = ShowBoth || OptList.CArrayOnly.Active;
     BOOL ShowPowerShell = ShowBoth || OptList.PowerShellOnly.Active;
 
-    /* argv[1] is either "gen-NNNN" (generate a key) or the literal key to use. */
+    /* argv[1] is either "gen-SIZE" (generate a key) or the literal key to use. */
     CHAR*  KeyCommand       = argv[1];
-    SIZE_T KeyCommandLength = strlen(KeyCommand);
+    SIZE_T KeyCommandLength = 0;
     LPCSTR lpShellcodeFile  = argv[2];
     LPCSTR lpOutFileName    = argv[3];
 
@@ -172,23 +206,14 @@ int main(int argc, char* argv[]) {
     SIZE_T ShellcodeSize = 0;
     int    rc = -1;
 
-    /* Detect the "gen" prefix (case-insensitive) without mutating KeyCommand. */
-    CHAR Command[4] = { 0 };
-    for (int i = 0; i < 3 && KeyCommand[i]; i++) { Command[i] = (CHAR)tolower((unsigned char)KeyCommand[i]); }
-
-    if (strcmp(Command, "gen") == 0) {
+    if (HasGenPrefix(KeyCommand)) {
         GenKey = TRUE;
 
-        if (KeyCommandLength > 8) {
-            error("Key command out of bounds. Use a 4-digit size, e.g. gen-32, gen-128, gen-1024");
+        if (!ParseKeySize(KeyCommand, &KeySize)) {
+            error("Invalid key size '%s'. Use gen-<1-%zu> (e.g. gen-32, gen-128, gen-1024).",
+                  KeyCommand, BLOBCULT_MAX_KEY_SIZE);
             return -1;
         }
-
-        /* Digits after "gen-" set the key size, e.g. gen-1234 -> 1234. */
-        CHAR KeySizeCommand[5] = { 0 };
-        for (int i = 0; i < 4 && KeyCommand[4 + i]; i++) { KeySizeCommand[i] = KeyCommand[4 + i]; }
-        KeySize = (SIZE_T)atoi(KeySizeCommand);
-        if (KeySize == 0) { error("Invalid key size."); return -1; }
         info("Key generation command received. A key of %zu bytes will be created.", KeySize);
 
         OriginalKey = (PBYTE)malloc(KeySize);
@@ -204,6 +229,7 @@ int main(int argc, char* argv[]) {
         }
         info("Encrypted %zu byte key. Hint byte is 0x%0.2X", KeySize, HintByte);
     } else {
+        KeyCommandLength = strlen(KeyCommand);
         info("%s will be used as the encryption key. Key is %zu bytes. Hint byte is 0x%0.2X",
              KeyCommand, KeyCommandLength, HintByte);
         if (!(EncryptedKey = EncryptKey(KeyCommand, KeyCommandLength, &KeyByte))) {

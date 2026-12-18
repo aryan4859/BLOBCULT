@@ -19,7 +19,7 @@ static const char* Banner =
 
 static const char* Usage =
     "Usage: blobcult <key|gen-SIZE> <shellcode.bin> <out.bin> [-p] [-q] [-t] [-c|-ps]\n"
-    "  key|gen-SIZE  literal key, or generate a SIZE-byte key (e.g. gen-128)\n"
+    "  key|gen-SIZE  literal key, or generate a 1-9999-byte key (e.g. gen-128)\n"
     "  shellcode.bin raw payload to encrypt\n"
     "  out.bin       encrypted output (key written to Key.bin)\n"
     "  -p  print plaintext components   -q  quiet (omit shellcode)   -t  test locally\n"
