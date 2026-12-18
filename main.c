@@ -194,10 +194,14 @@ int main(int argc, char* argv[]) {
         OriginalKey = (PBYTE)malloc(KeySize);
         if (!OriginalKey) { error("Failed to allocate %zu bytes for key.", KeySize); return -1; }
 
-        srand((unsigned int)GetTickCount());   /* seed; msvcrt kernel32 has no GetTickCount64 */
-        HintByte = (BYTE)(rand() % 0x100);       /* full 0x00..0xFF range */
-        CreateEncryptedKey(HintByte, KeySize, &EncryptedKey, &OriginalKey);
-        if (!EncryptedKey) { error("Failed to allocate encrypted key."); goto cleanup; }
+        if (!FillRandomBytes(&HintByte, 1)) {
+            error("Failed to generate random hint byte.");
+            goto cleanup;
+        }
+        if (!CreateEncryptedKey(HintByte, KeySize, &EncryptedKey, &OriginalKey)) {
+            error("Failed to generate random encrypted key.");
+            goto cleanup;
+        }
         info("Encrypted %zu byte key. Hint byte is 0x%0.2X", KeySize, HintByte);
     } else {
         info("%s will be used as the encryption key. Key is %zu bytes. Hint byte is 0x%0.2X",
