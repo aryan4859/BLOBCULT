@@ -23,7 +23,8 @@ static const char* Usage =
     "  shellcode.bin raw payload to encrypt\n"
     "  out.bin       encrypted output (key written to Key.bin)\n"
     "  -p  print plaintext components   -q  quiet (omit shellcode)   -t  test locally\n"
-    "  -c  emit only the C array        -ps emit only the PowerShell array\n\n";
+    "  -c  emit only the C array        -ps emit only the PowerShell array\n"
+    "Generated code is written to stdout; diagnostics go to stderr.\n\n";
 
 /* Emitted decrypt stub for the student's loader. Args: (SIZE_T keySize, BYTE hint). */
 static const char* KeyDecryptionFunction =

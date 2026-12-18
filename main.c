@@ -167,11 +167,11 @@ int main(int argc, char* argv[]) {
         _setmode(_fileno(stdout), _O_BINARY);
     }
     setvbuf(stdout, NULL, _IOFBF, 1 << 20);      /* one big buffer for multi-MB hex dumps */
-    printf("%s", Banner);                        /* never pass fixed text as a format string */
+    fprintf(stderr, "%s", Banner);               /* diagnostics/banner -> stderr */
 
     if (argc < 4) {
-        printf("%s", Usage);
-        return -1;
+        fprintf(stderr, "%s", Usage);
+        return BLOBCULT_EXIT_USAGE;
     }
 
     OPTIONS_LIST OptList = {
@@ -204,7 +204,7 @@ int main(int argc, char* argv[]) {
     BOOL   GenKey     = FALSE;
     PVOID  pShellcode = NULL;
     SIZE_T ShellcodeSize = 0;
-    int    rc = -1;
+    int    rc = BLOBCULT_EXIT_RUNTIME;           /* failure default; set OK on full success */
 
     if (HasGenPrefix(KeyCommand)) {
         GenKey = TRUE;
@@ -212,12 +212,15 @@ int main(int argc, char* argv[]) {
         if (!ParseKeySize(KeyCommand, &KeySize)) {
             error("Invalid key size '%s'. Use gen-<1-%zu> (e.g. gen-32, gen-128, gen-1024).",
                   KeyCommand, BLOBCULT_MAX_KEY_SIZE);
-            return -1;
+            return BLOBCULT_EXIT_USAGE;
         }
         info("Key generation command received. A key of %zu bytes will be created.", KeySize);
 
         OriginalKey = (PBYTE)malloc(KeySize);
-        if (!OriginalKey) { error("Failed to allocate %zu bytes for key.", KeySize); return -1; }
+        if (!OriginalKey) {
+            error("Failed to allocate %zu bytes for key.", KeySize);
+            return BLOBCULT_EXIT_RUNTIME;
+        }
 
         if (!FillRandomBytes(&HintByte, 1)) {
             error("Failed to generate random hint byte.");
@@ -233,14 +236,18 @@ int main(int argc, char* argv[]) {
         info("%s will be used as the encryption key. Key is %zu bytes. Hint byte is 0x%0.2X",
              KeyCommand, KeyCommandLength, HintByte);
         if (!(EncryptedKey = EncryptKey(KeyCommand, KeyCommandLength, &KeyByte))) {
-            error("Failed to encrypt key."); return -1;
+            error("Failed to encrypt key.");
+            return BLOBCULT_EXIT_RUNTIME;
         }
         info("Encrypted key with byte 0x%0.2X.", KeyByte);
         OriginalKey = (PBYTE)KeyCommand;        /* borrowed: argv, not freed */
         KeySize = KeyCommandLength;
     }
 
-    if (!(pShellcode = ReadFileContents(lpShellcodeFile, &ShellcodeSize))) { goto cleanup; }
+    if (!(pShellcode = ReadFileContents(lpShellcodeFile, &ShellcodeSize))) {
+        rc = BLOBCULT_EXIT_IO;
+        goto cleanup;
+    }
 
     if (!(EncryptedShellcode = malloc(ShellcodeSize))) {
         error("Failed to allocate a buffer for the shellcode."); goto cleanup;
@@ -249,12 +256,16 @@ int main(int argc, char* argv[]) {
     Xor(EncryptedShellcode, ShellcodeSize, OriginalKey, KeySize);
     info("Encrypted %zu bytes of shellcode with %zu byte key", ShellcodeSize, KeySize);
 
-    if (WriteFileContents(lpOutFileName, EncryptedShellcode, ShellcodeSize)) {
-        info("Wrote encrypted shellcode to %s", lpOutFileName);
+    if (!WriteFileContents(lpOutFileName, EncryptedShellcode, ShellcodeSize)) {
+        rc = BLOBCULT_EXIT_IO;
+        goto cleanup;
     }
-    if (WriteFileContents("Key.bin", EncryptedKey, KeySize)) {
-        info("Wrote key to Key.bin");
+    info("Wrote encrypted shellcode to %s", lpOutFileName);
+    if (!WriteFileContents("Key.bin", EncryptedKey, KeySize)) {
+        rc = BLOBCULT_EXIT_IO;
+        goto cleanup;
     }
+    info("Wrote key to Key.bin");
 
     info("Displaying payload components.");
     if (OptList.PrintPlainText.Active) {
@@ -278,12 +289,16 @@ int main(int argc, char* argv[]) {
     printf("\n");
 
     if (OptList.TestPayload.Active) {
-        TestPayload(EncryptedShellcode, EncryptedKey, ShellcodeSize, KeySize, HintByte);
+        if (!TestPayload(EncryptedShellcode, EncryptedKey, ShellcodeSize, KeySize, HintByte)) {
+            rc = BLOBCULT_EXIT_RUNTIME;
+            goto cleanup;
+        }
     }
 
-    rc = 0;
+    rc = BLOBCULT_EXIT_OK;
 
 cleanup:
+    free(pShellcode);
     free(EncryptedShellcode);
     free(EncryptedKey);
     if (GenKey) { free(OriginalKey); }          /* in the user-key path this is argv */
