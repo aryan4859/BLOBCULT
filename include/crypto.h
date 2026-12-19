@@ -28,7 +28,9 @@
  *   Encrypted[i] = (Original[i] + i) ^ KeyByte
  *   Original[i]  = (Encrypted[i] ^ KeyByte) - i
  * Original[0] is forced to HintByte so the loader brute-forces KeyByte from
- * Encrypted[0]. XOR is not cryptography. Lab use only. */
+ * Encrypted[0]. Random key material comes from the platform CSPRNG
+ * (BCryptGenRandom on Windows, getrandom(2) on Linux), though the payload
+ * transform itself is still XOR, not cryptography. */
 
 /* Scalar repeating-key XOR: walks the key in blocks so the hot loop has no
  * per-byte modulo (integer division). Also the fallback without SSE2. */
@@ -92,36 +94,34 @@ static void Xor(PBYTE data, SIZE_T dataLen, PBYTE key, SIZE_T keyLen) {
 
 /* Generate a random plaintext key (Original[0]=HintByte) and its encrypted form.
  * *EncryptedKey is allocated here; *OriginalKey must already be allocated.
- * Uses the platform CSPRNG (BCryptGenRandom / getrandom), never rand(). */
-static void CreateEncryptedKey(BYTE HintByte, SIZE_T KeySize, PBYTE* EncryptedKey, PBYTE* OriginalKey) {
+ * Uses the platform CSPRNG (BCryptGenRandom / getrandom), never rand().
+ * Returns FALSE on allocation or CSPRNG failure. */
+static BOOL CreateEncryptedKey(BYTE HintByte, SIZE_T KeySize, PBYTE* EncryptedKey, PBYTE* OriginalKey) {
     *EncryptedKey = (PBYTE)malloc(KeySize);
-    if (!*EncryptedKey || !*OriginalKey) { return; }
+    if (!*EncryptedKey || !*OriginalKey) { return FALSE; }
 
     BYTE KeyByte = 0;
+    if (!FillRandomBytes(&KeyByte, 1)) {
+        free(*EncryptedKey); *EncryptedKey = NULL; return FALSE;
+    }
     (*OriginalKey)[0] = HintByte;
-    if ((KeySize > 1 && !FillRandomBytes((*OriginalKey) + 1, KeySize - 1)) ||
-        !FillRandomBytes(&KeyByte, 1)) {
-        error("Failed to obtain random key material.");
-        free(*EncryptedKey);
-        *EncryptedKey = NULL;
-        return;
+    if (KeySize > 1 && !FillRandomBytes((*OriginalKey) + 1, KeySize - 1)) {
+        free(*EncryptedKey); *EncryptedKey = NULL; return FALSE;
     }
     for (SIZE_T i = 0; i < KeySize; i++) {
         (*EncryptedKey)[i] = (BYTE)(((*OriginalKey)[i] + i) ^ KeyByte);
     }
+    return TRUE;
 }
 
 /* Encrypt a user-supplied key. Returns an allocated buffer (caller frees) and
- * writes the random XOR byte to *KeyByte. HintByte for the loader is key[0]. */
+ * writes the random XOR byte to *KeyByte. HintByte for the loader is key[0].
+ * Returns NULL on allocation or CSPRNG failure. */
 static PBYTE EncryptKey(CHAR* key, SIZE_T keyLen, BYTE* KeyByte) {
     PBYTE enc = (PBYTE)malloc(keyLen);
     if (!enc) { return NULL; }
     BYTE kb = 0;
-    if (!FillRandomBytes(&kb, 1)) {
-        error("Failed to obtain a random XOR byte.");
-        free(enc);
-        return NULL;
-    }
+    if (!FillRandomBytes(&kb, 1)) { free(enc); return NULL; }
     for (SIZE_T i = 0; i < keyLen; i++) { enc[i] = (BYTE)(((BYTE)key[i] + i) ^ kb); }
     *KeyByte = kb;
     return enc;

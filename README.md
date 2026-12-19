@@ -29,6 +29,11 @@ for the operator to drop into their own loader.
    EDR watches. **Encrypting the file hides the bytes, not the behavior.** That gap is the
    whole lesson.
 
+Random key material (generated keys, the hint byte, and the single-byte key mask) comes from
+the platform CSPRNG: `BCryptGenRandom` on Windows and `getrandom(2)` (with a `/dev/urandom`
+fallback) on Linux. If the CSPRNG cannot be reached, the tool exits with an error instead
+of falling back to `rand()`. The payload transform is still XOR, not cryptography.
+
 ## Before vs After - static detection
 
 A raw payload is flagged by multiple AV engines on static scan; the same payload
@@ -90,7 +95,7 @@ blobcult <key | gen-SIZE> <input.bin> <out.bin> [-p] [-q] [-t] [-c|-ps|-so]
 
 | Arg | Meaning |
 |-----|---------|
-| `gen-SIZE` | generate a random SIZE-byte key (e.g. `gen-128`) |
+| `gen-SIZE` | generate a random SIZE-byte key, `SIZE` 1-9999 decimal (e.g. `gen-128`) |
 | `<key>` | or pass a literal key string to use |
 | `input.bin` | raw payload to encrypt (shellcode `.bin`, **not** an `.exe`/ELF) |
 | `out.bin` | encrypted output (the key is written to `Key.bin`) |
@@ -103,6 +108,12 @@ blobcult <key | gen-SIZE> <input.bin> <out.bin> [-p] [-q] [-t] [-c|-ps|-so]
 
 Without `-c`/`-ps` on Windows (or `-c`/`-so` on Linux), both output forms are printed.
 Use one flag to emit only that form.
+
+Emitted code and byte arrays go to **stdout**; the banner, progress/error messages and
+usage-on-error go to **stderr**, so
+`blobcult gen-32 payload.bin payload_enc.bin -c > loader_dump.c` captures only generated
+C code. Exit codes: `0` success, `1` usage/argument error, `2` file I/O error, `3` runtime
+failure (allocation, CSPRNG, or payload test).
 
 ```bash
 # generate a key and encrypt a lab payload, then:

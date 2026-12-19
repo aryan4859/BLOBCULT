@@ -30,9 +30,13 @@ LPVOID ReadFileContents(LPCSTR lpFilePath, SIZE_T* OutContentSize) {
     }
 
     DWORD BytesRead = 0;
-    if (!ReadFile(hFile, Buffer, (DWORD)FileSize.QuadPart, &BytesRead, NULL) ||
-        BytesRead != (DWORD)FileSize.QuadPart) {
+    if (!ReadFile(hFile, Buffer, (DWORD)FileSize.QuadPart, &BytesRead, NULL)) {
         apierror("ReadFile"); free(Buffer); CloseHandle(hFile); return NULL;
+    }
+    if (BytesRead != (DWORD)FileSize.QuadPart) {
+        error("%s changed while reading: expected %lu bytes, got %lu",
+              lpFilePath, (unsigned long)FileSize.QuadPart, (unsigned long)BytesRead);
+        free(Buffer); CloseHandle(hFile); return NULL;
     }
 
     CloseHandle(hFile);
@@ -54,9 +58,14 @@ BOOL WriteFileContents(LPCSTR lpFilePath, LPCVOID FileContents, SIZE_T SizeOfCon
     if (hFile == INVALID_HANDLE_VALUE) { apierror("CreateFileA"); return FALSE; }
 
     DWORD BytesWritten = 0;
-    BOOL ok = WriteFile(hFile, FileContents, (DWORD)SizeOfContents, &BytesWritten, NULL) &&
-              BytesWritten == (DWORD)SizeOfContents;
-    if (!ok) { apierror("WriteFile"); }
+    BOOL ok = TRUE;
+    if (!WriteFile(hFile, FileContents, (DWORD)SizeOfContents, &BytesWritten, NULL)) {
+        apierror("WriteFile"); ok = FALSE;
+    } else if (BytesWritten != (DWORD)SizeOfContents) {
+        error("Short write to %s: wrote %lu of %zu bytes",
+              lpFilePath, (unsigned long)BytesWritten, SizeOfContents);
+        ok = FALSE;
+    }
 
     CloseHandle(hFile);
     return ok;

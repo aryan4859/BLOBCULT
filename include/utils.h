@@ -57,11 +57,35 @@ typedef void* HANDLE;
 #include <string.h>
 #include <ctype.h>
 
-/* Logging macros, shared by every translation unit via this header. */
+/* Process exit codes (stdout carries only generated data; see README). */
+#define BLOBCULT_EXIT_OK       0
+#define BLOBCULT_EXIT_USAGE    1
+#define BLOBCULT_EXIT_IO       2
+#define BLOBCULT_EXIT_RUNTIME  3
+
+/* Logging macros, shared by every translation unit via this header.
+ * Diagnostics go to stderr so stdout holds only emitted code/byte arrays.
+ * Flush buffered stdout first to keep chronological order when streams merge;
+ * apierror captures the platform's last error before any library call can
+ * clobber it (GetLastError / errno). */
 #ifdef _WIN32
-#define apierror(api)   printf("[Error] - " api " failed with error: %lu\n", GetLastError())
+#define apierror(api) do { \
+    DWORD BlobcultLastError = GetLastError(); \
+    fflush(stdout); \
+    fprintf(stderr, "[Error] - " api " failed with error: %lu\n", BlobcultLastError); \
+} while (0)
 #else
-#define apierror(api)   printf("[Error] - " api " failed: %s\n", strerror(errno))
+#define apierror(api) do { \
+    int BlobcultLastError = errno; \
+    fflush(stdout); \
+    fprintf(stderr, "[Error] - " api " failed with error: %s\n", strerror(BlobcultLastError)); \
+} while (0)
 #endif
-#define error(msg, ...) printf("[Error] - " msg "\n", ##__VA_ARGS__)
-#define info(msg, ...)  printf("[Info] - " msg "\n", ##__VA_ARGS__)
+#define error(msg, ...) do { \
+    fflush(stdout); \
+    fprintf(stderr, "[Error] - " msg "\n", ##__VA_ARGS__); \
+} while (0)
+#define info(msg, ...) do { \
+    fflush(stdout); \
+    fprintf(stderr, "[Info] - " msg "\n", ##__VA_ARGS__); \
+} while (0)
