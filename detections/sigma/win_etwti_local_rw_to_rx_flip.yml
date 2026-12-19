@@ -1,0 +1,58 @@
+title: Local RW-to-RX Memory Protection Flip (ETW-TI ProtectVM)
+id: 4f98365b-ae03-4874-a7fa-3067e715b412
+status: experimental
+description: |
+    Detects a process changing its own memory from PAGE_READWRITE (0x04) to
+    PAGE_EXECUTE_READ (0x20) via NtProtectVirtualMemory. This is the W^X
+    transition produced by the BLØBCULT -t loader (VirtualAlloc RW -> memcpy ->
+    VirtualProtect RX -> CreateThread), and by many in-process shellcode
+    loaders and JIT engines. Requires a consumer allowed to subscribe to
+    Microsoft-Windows-Threat-Intelligence (a PPL anti-malware/EDR sensor);
+    plain logman/Sysmon cannot consume this provider.
+
+    ETW-TI Event ID 7 is "Local Virtual Memory Protection Change". On Windows
+    11 22H2+ (event version 2/3) the event also carries VaVadRegionType; add
+    VaVadRegionType: '0x20000' (MEM_PRIVATE) to narrow to private, unbacked
+    pages and reduce JIT false positives.
+references:
+    - https://github.com/aryan4859/BLOBCULT/issues/2
+    - https://learn.microsoft.com/en-us/windows-hardware/drivers/etw/event-tracing-for-windows--etw-
+    - https://github.com/jdu2600/Windows10EtwEvents
+author: BLØBCULT lab
+date: 2026-12-19
+modified: 2026-12-19
+logsource:
+    product: windows
+    service: threat-intelligence
+detection:
+    selection_event:
+        EventID: 7
+    selection_rw_to_rx:
+        ProtectionMask:
+            - '32'
+            - '0x20'
+            - '32 (0x20)'
+        LastProtectionMask:
+            - '4'
+            - '0x04'
+            - '0x4'
+            - '4 (0x4)'
+    condition: selection_event and selection_rw_to_rx
+fields:
+    - CallingProcessId
+    - CallingThreadId
+    - TargetProcessId
+    - BaseAddress
+    - RegionSize
+    - ProtectionMask
+    - LastProtectionMask
+    - VaVadRegionType
+    - VaVadMmfName
+falsepositives:
+    - JIT compilers and language runtimes allocating private RW memory and flipping it to RX (browsers, .NET, Java, V8/Node.js)
+    - Unpacking/protecting code in legitimate installers or DRM/anti-tamper components
+level: high
+tags:
+    - attack.defense_evasion
+    - attack.t1055
+    - attack.t1027

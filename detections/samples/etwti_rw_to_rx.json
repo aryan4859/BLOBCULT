@@ -1,0 +1,35 @@
+{
+  "_note": "Synthetic, schema-accurate ETW-TI example for the BLØBCULT -t loader (1-byte 0xC3 ret payload). This is NOT a captured event; field names/values follow the Microsoft-Windows-Threat-Intelligence manifest (Windows 10 22H2 event 6 v1 / event 7 v1). Windows 11 event 7 v2/v3 adds VaVadQueryResult, VaVadAllocationBase, VaVadAllocationProtect, VaVadRegionType (0x20000 = MEM_PRIVATE), VaVadRegionSize, VaVadCommitSize, VaVadMmfName, and on v3 TargetAddress/FullRegionSize.",
+  "events": [
+    {
+      "provider": "Microsoft-Windows-Threat-Intelligence",
+      "event_id": 6,
+      "event_name": "KERNEL_THREATINT_TASK_ALLOCVM",
+      "event_data": {
+        "CallingProcessId": 4120,
+        "CallingThreadId": 4124,
+        "TargetProcessId": 4120,
+        "OriginalProcessId": 4120,
+        "BaseAddress": "0x000001D4A2B00000",
+        "RegionSize": "0x1000",
+        "AllocationType": 12288,
+        "ProtectionMask": 4
+      }
+    },
+    {
+      "provider": "Microsoft-Windows-Threat-Intelligence",
+      "event_id": 7,
+      "event_name": "KERNEL_THREATINT_TASK_PROTECTVM",
+      "event_data": {
+        "CallingProcessId": 4120,
+        "CallingThreadId": 4124,
+        "TargetProcessId": 4120,
+        "OriginalProcessId": 4120,
+        "BaseAddress": "0x000001D4A2B00000",
+        "RegionSize": "0x1000",
+        "ProtectionMask": 32,
+        "LastProtectionMask": 4
+      }
+    }
+  ]
+}

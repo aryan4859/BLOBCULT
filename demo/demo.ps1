@@ -9,8 +9,9 @@
 
   EICAR is NOT malware and NOT shellcode. It is the standard AV *test* string
   (see https://www.eicar.org). It proves the static-signature point without any
-  real payload. The *behavioral* half of the lesson needs real shellcode you
-  generate yourself -- see the note at the bottom.
+  real payload. The *behavioral* half can also be demonstrated with a harmless
+  1-byte ret stub (0xC3): see docs/02-loader-and-wx.md and
+  detections/etw/Capture-BlobcultTelemetry.ps1.
 
   Requires: blobcult.exe in the same folder. Admin shell. Defender Tamper
   Protection OFF (Settings > Virus & threat protection) so the script can put
@@ -76,4 +77,7 @@ if ($before.Detected -and -not $after.Detected) {
     Write-Host "Normal file was NOT flagged -- real-time protection may have eaten EICAR first, or the engine is off."
 }
 Write-Host "Remember: this is SCANTIME only. It says nothing about behavioral/EDR detection at EXECUTION."
+Write-Host "Next: the behavioral half needs no real payload either -- the -t loader's"
+Write-Host "VirtualAlloc(RW) -> VirtualProtect(RX) -> CreateThread sequence is visible to telemetry."
+Write-Host "See docs/02-loader-and-wx.md and detections/etw/Capture-BlobcultTelemetry.ps1."
 Write-Host "And never upload either file to VirusTotal -- see demo notes.`n"

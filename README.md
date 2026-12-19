@@ -14,7 +14,7 @@ for the operator to drop into their own loader.
 >
 > **Never upload samples to VirusTotal** - it shares your files with every AV vendor and
 > burns the technique (and, on a real engagement, is an OPSEC incident). Scan locally. See
-> [`demo.md`](demo.md).
+> [`demo/demo.md`](demo/demo.md).
 
 ## What it actually teaches
 
@@ -62,7 +62,10 @@ like random data on disk.
 
 Reproduce it yourself with `demo.ps1` (the Windows lab harness, using the harmless EICAR
 test string, no real payload needed) or with your own lab shellcode - see
-[`demo.md`](demo.md). The Linux build covers the same lesson with `-t` and the `.so` stub.
+[`demo/demo.md`](demo/demo.md). For the behavioral half, use the benign `-t` telemetry
+lab in [`docs/02-loader-and-wx.md`](docs/02-loader-and-wx.md) and the detection artifacts
+in [`detections/`](detections/README.md). The Linux build covers the same lesson with
+`-t` and the `.so` stub.
 **Never upload samples to VirusTotal** - it shares your files with every vendor and burns
 the technique.
 
@@ -161,6 +164,20 @@ auditctl -a always,exit -F arch=b64 -S mprotect -F 'a2&4' -k exec_mprotect
 The same behavioral gap the README shows on Windows applies here: XOR hides byte patterns
 on disk, not the executable-memory behavior at runtime.
 
+### Windows behavioral telemetry and detection
+
+The exact events emitted by `-t` on Windows (`VirtualAlloc` RW -> `VirtualProtect` RX ->
+`CreateThread` at the unbacked region), their ETW fields, and their availability caveats
+(ETW-TI is PPL-gated; Sysmon does not log local `VirtualProtect`/`CreateThread`) are
+documented in [`detections/README.md`](detections/README.md). The reproducible lab is
+[`docs/02-loader-and-wx.md`](docs/02-loader-and-wx.md):
+
+- [`detections/sigma/win_etwti_local_rw_to_rx_flip.yml`](detections/sigma/win_etwti_local_rw_to_rx_flip.yml) -
+  Sigma rule for the ETW-TI local `PROTECTVM` RW -> RX flip (for an EDR/PPL ETW-TI consumer).
+- [`detections/etw/Capture-BlobcultTelemetry.ps1`](detections/etw/Capture-BlobcultTelemetry.ps1) -
+  elevated lab ETW capture (no EDR required) that runs a benign 1-byte `ret` stub through
+  `-t` and flags a `ThreadStart` whose `Win32StartAddr` is outside every loaded image.
+
 ## Layout
 
 ```
@@ -177,8 +194,15 @@ include/
   banners.h       banner, usage, emitted decrypt/XOR and Linux .so stub templates
 docs/
   01-shellcode-anatomy.md   how shellcode finds the Windows API (PEB walk, API hashing)
-demo.ps1          lab harness: EICAR before/after scan (local AV, no VirusTotal)
-demo.md           scantime-vs-behavioral lesson plan + ATT&CK mapping
+  02-loader-and-wx.md       lab: scanner misses (EICAR) vs sensor catches (-t loader ETW)
+detections/
+  README.md                 observable -t loader events, availability caveats, tuning
+  sigma/win_etwti_local_rw_to_rx_flip.yml   Sigma rule: local ETW-TI RW -> RX flip
+  etw/Capture-BlobcultTelemetry.ps1         elevated ETW lab sensor (unbacked ThreadStart)
+  samples/etwti_rw_to_rx.json               synthetic ETW-TI event shape for rules/testing
+demo/
+  demo.ps1        lab harness: EICAR before/after scan (local AV, no VirusTotal)
+  demo.md         scantime-vs-behavioral lesson plan + ATT&CK mapping
 ```
 
 ## Map to MITRE ATT&CK
