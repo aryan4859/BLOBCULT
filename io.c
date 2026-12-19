@@ -1,5 +1,7 @@
 #include "include/io.h"
 
+#ifdef _WIN32
+
 /* Read an entire file into a heap buffer via the Win32 file API.
  * Returns the buffer (caller frees) and sets *OutContentSize, or NULL on error. */
 LPVOID ReadFileContents(LPCSTR lpFilePath, SIZE_T* OutContentSize) {
@@ -59,3 +61,79 @@ BOOL WriteFileContents(LPCSTR lpFilePath, LPCVOID FileContents, SIZE_T SizeOfCon
     CloseHandle(hFile);
     return ok;
 }
+
+#else /* POSIX */
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+/* Read an entire regular file into a heap buffer via POSIX read(2).
+ * posix_fadvise(POSIX_FADV_SEQUENTIAL) is the Linux analogue of
+ * FILE_FLAG_SEQUENTIAL_SCAN. Returns the buffer (caller frees) or NULL. */
+LPVOID ReadFileContents(LPCSTR lpFilePath, SIZE_T* OutContentSize) {
+    int fd = open(lpFilePath, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) { apierror("open"); return NULL; }
+
+    (void)posix_fadvise(fd, 0, 0, POSIX_FADV_SEQUENTIAL);
+
+    struct stat st;
+    if (fstat(fd, &st) != 0) { apierror("fstat"); close(fd); return NULL; }
+    if (!S_ISREG(st.st_mode)) {
+        error("%s is not a regular file", lpFilePath); close(fd); return NULL;
+    }
+    if (st.st_size == 0) {
+        error("%s is empty", lpFilePath); close(fd); return NULL;
+    }
+    if (st.st_size < 0 || (uintmax_t)st.st_size > (uintmax_t)SIZE_MAX) {
+        error("%s is too large for this reader", lpFilePath); close(fd); return NULL;
+    }
+
+    SIZE_T Size = (SIZE_T)st.st_size;
+    LPVOID Buffer = malloc(Size);
+    if (!Buffer) {
+        error("Out of memory reading %s (%zu bytes)", lpFilePath, Size);
+        close(fd); return NULL;
+    }
+
+    SIZE_T Total = 0;
+    while (Total < Size) {
+        ssize_t n = read(fd, (PBYTE)Buffer + Total, Size - Total);
+        if (n < 0) {
+            if (errno == EINTR) { continue; }
+            apierror("read"); free(Buffer); close(fd); return NULL;
+        }
+        if (n == 0) { break; }
+        Total += (SIZE_T)n;
+    }
+    if (Total != Size) {
+        error("Short read from %s (%zu of %zu bytes)", lpFilePath, Total, Size);
+        free(Buffer); close(fd); return NULL;
+    }
+
+    close(fd);
+    *OutContentSize = Size;
+    return Buffer;
+}
+
+/* Write a buffer to a file (overwriting any existing file). Returns TRUE on success. */
+BOOL WriteFileContents(LPCSTR lpFilePath, LPCVOID FileContents, SIZE_T SizeOfContents) {
+    int fd = open(lpFilePath, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd < 0) { apierror("open"); return FALSE; }
+
+    const PBYTE Out = (const PBYTE)FileContents;
+    SIZE_T Total = 0;
+    while (Total < SizeOfContents) {
+        ssize_t n = write(fd, Out + Total, SizeOfContents - Total);
+        if (n < 0) {
+            if (errno == EINTR) { continue; }
+            apierror("write"); close(fd); return FALSE;
+        }
+        Total += (SIZE_T)n;
+    }
+
+    if (close(fd) != 0) { apierror("close"); return FALSE; }
+    return TRUE;
+}
+
+#endif

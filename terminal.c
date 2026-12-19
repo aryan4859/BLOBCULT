@@ -4,27 +4,27 @@
  * format-parse per byte, which dominated runtime when dumping large payloads. */
 static const char HexDigits[] = "0123456789ABCDEF";
 
-/* "0xNN" for every byte value, packed into one 32-bit word. A byte then costs
- * a single table load and one 32-bit store instead of four character stores. */
-static DWORD HexQuads[256];
+/* "0xNN" for every byte value, packed into four chars. A byte then costs a
+ * single 4-byte copy instead of four character stores. Stored as bytes (not a
+ * 32-bit word) so the output is identical on little- and big-endian hosts. */
+static char HexQuads[256][4];
 static BOOL HexQuadsReady = FALSE;
 
 static void InitHexQuads(void) {
     if (HexQuadsReady) { return; }
     for (int Value = 0; Value < 256; Value++) {
-        HexQuads[Value] = (DWORD)'0'
-                        | ((DWORD)'x' << 8)
-                        | ((DWORD)HexDigits[Value >> 4] << 16)
-                        | ((DWORD)HexDigits[Value & 0x0F] << 24);
+        HexQuads[Value][0] = '0';
+        HexQuads[Value][1] = 'x';
+        HexQuads[Value][2] = HexDigits[Value >> 4];
+        HexQuads[Value][3] = HexDigits[Value & 0x0F];
     }
     HexQuadsReady = TRUE;
 }
 
 /* Append "0xNN" at Buf[Len]; return the new length. */
 static SIZE_T AppendHexByte(char* Buf, SIZE_T Len, BYTE Value) {
-    DWORD Quad = HexQuads[Value];
-    memcpy(Buf + Len, &Quad, sizeof(Quad));
-    return Len + sizeof(Quad);
+    memcpy(Buf + Len, HexQuads[Value], sizeof(HexQuads[Value]));
+    return Len + sizeof(HexQuads[Value]);
 }
 
 /* Print a buffer as a C byte array, ready to paste into a loader. */

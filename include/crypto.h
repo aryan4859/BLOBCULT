@@ -1,5 +1,6 @@
 #pragma once
 #include "utils.h"
+#include "random.h"
 
 /* SSE2 is guaranteed on x64 and present on virtually every 32-bit CPU since
  * 2001; the scalar path remains for toolchains/CPUs without it. GCC builds
@@ -11,6 +12,16 @@
 #elif defined(__GNUC__) && (defined(__i386__) || defined(__x86_64__))
 #include <emmintrin.h>
 #define XOR_SSE2_RUNTIME 1
+#endif
+
+/* Runtime SSE2 check for the 32-bit GCC path. x86-64 always defines __SSE2__,
+ * so this only matters on 32-bit builds. */
+#ifdef XOR_SSE2_RUNTIME
+#ifdef _WIN32
+#define XOR_CPU_HAS_SSE2() IsProcessorFeaturePresent(PF_XMMI64_INSTRUCTIONS_AVAILABLE)
+#else
+#define XOR_CPU_HAS_SSE2() __builtin_cpu_supports("sse2")
+#endif
 #endif
 
 /* Key transform (inverse of DecryptKey in main.c):
@@ -69,7 +80,7 @@ static void Xor(PBYTE data, SIZE_T dataLen, PBYTE key, SIZE_T keyLen) {
 #if defined(XOR_HAVE_SSE2) || defined(XOR_SSE2_RUNTIME)
     if (keyLen <= 4096 && dataLen >= 16
 #ifdef XOR_SSE2_RUNTIME
-        && IsProcessorFeaturePresent(PF_XMMI64_INSTRUCTIONS_AVAILABLE)
+        && XOR_CPU_HAS_SSE2()
 #endif
     ) {
         if (XorSse2(data, dataLen, key, keyLen)) { return; }
@@ -80,14 +91,21 @@ static void Xor(PBYTE data, SIZE_T dataLen, PBYTE key, SIZE_T keyLen) {
 }
 
 /* Generate a random plaintext key (Original[0]=HintByte) and its encrypted form.
- * *EncryptedKey is allocated here; *OriginalKey must already be allocated. */
+ * *EncryptedKey is allocated here; *OriginalKey must already be allocated.
+ * Uses the platform CSPRNG (BCryptGenRandom / getrandom), never rand(). */
 static void CreateEncryptedKey(BYTE HintByte, SIZE_T KeySize, PBYTE* EncryptedKey, PBYTE* OriginalKey) {
     *EncryptedKey = (PBYTE)malloc(KeySize);
     if (!*EncryptedKey || !*OriginalKey) { return; }
 
-    BYTE KeyByte = (BYTE)(rand() & 0xFF);
+    BYTE KeyByte = 0;
     (*OriginalKey)[0] = HintByte;
-    for (SIZE_T i = 1; i < KeySize; i++) { (*OriginalKey)[i] = (BYTE)(rand() & 0xFF); }
+    if ((KeySize > 1 && !FillRandomBytes((*OriginalKey) + 1, KeySize - 1)) ||
+        !FillRandomBytes(&KeyByte, 1)) {
+        error("Failed to obtain random key material.");
+        free(*EncryptedKey);
+        *EncryptedKey = NULL;
+        return;
+    }
     for (SIZE_T i = 0; i < KeySize; i++) {
         (*EncryptedKey)[i] = (BYTE)(((*OriginalKey)[i] + i) ^ KeyByte);
     }
@@ -98,7 +116,12 @@ static void CreateEncryptedKey(BYTE HintByte, SIZE_T KeySize, PBYTE* EncryptedKe
 static PBYTE EncryptKey(CHAR* key, SIZE_T keyLen, BYTE* KeyByte) {
     PBYTE enc = (PBYTE)malloc(keyLen);
     if (!enc) { return NULL; }
-    BYTE kb = (BYTE)(rand() & 0xFF);
+    BYTE kb = 0;
+    if (!FillRandomBytes(&kb, 1)) {
+        error("Failed to obtain a random XOR byte.");
+        free(enc);
+        return NULL;
+    }
     for (SIZE_T i = 0; i < keyLen; i++) { enc[i] = (BYTE)(((BYTE)key[i] + i) ^ kb); }
     *KeyByte = kb;
     return enc;
