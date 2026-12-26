@@ -65,7 +65,7 @@ technique.
 
 ## Build
 
-Requires MinGW (`C:\MinGW\bin` on PATH) or MSVC.
+### Windows — MinGW (`C:\MinGW\bin` on PATH) or MSVC
 
 ```bash
 gcc main.c io.c terminal.c -O2 -o blobcult.exe -Wall
@@ -75,6 +75,18 @@ cl /utf-8 /O2 main.c io.c terminal.c /Fe:blobcult.exe   # MSVC
 ```
 Toolchain defines (`_WIN32_WINNT`, `__USE_MINGW_ANSI_STDIO`) are baked into
 `include/utils.h`, so a plain `gcc *.c` works on old msvcrt MinGW, UCRT MinGW, and MSVC.
+
+### Linux — GCC or Clang
+
+```bash
+gcc main.c io.c terminal.c -O2 -o blobcult -Wall -lpthread
+```
+On non-Windows platforms a small type shim (`include/compat.h`) stands in for
+`<windows.h>`, and the platform calls map to their POSIX equivalents: CSPRNG via
+`getrandom(2)`, file I/O via `open`/`read`/`write`, and the optional `-t` loader via
+`mmap` → `mprotect` → `pthread_create`. The behavioral lesson is identical — on Linux
+the `mprotect(...PROT_EXEC)` on an anonymous mapping is the signal eBPF/auditd watch.
+
 The XOR kernel uses SSE2 when the CPU supports it (runtime-checked), with a portable
 scalar fallback.
 

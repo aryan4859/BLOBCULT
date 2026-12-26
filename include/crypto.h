@@ -20,13 +20,14 @@
  * Encrypted[0]. Random key material comes from Windows CNG (BCryptGenRandom),
  * though the payload transform itself is still XOR, not cryptography. */
 
+/* Fill a buffer with cryptographically secure random bytes.
+ * Returns FALSE on failure; callers must not fall back to rand(). */
+#ifdef _WIN32
 /* Windows CNG entry point, resolved dynamically so the project builds even
  * with toolchains that ship no bcrypt.h / import library (e.g. MinGW.org). */
 typedef LONG (WINAPI *PFN_BCryptGenRandom)(PVOID, PUCHAR, ULONG, ULONG);
 #define BLOBCULT_BCRYPT_USE_SYSTEM_PREFERRED_RNG 0x00000002UL
 
-/* Fill a buffer with cryptographically secure random bytes.
- * Returns FALSE on failure; callers must not fall back to rand(). */
 static BOOL FillRandomBytes(PVOID OutBuffer, SIZE_T Length) {
     static PFN_BCryptGenRandom pBCryptGenRandom = NULL;
     static BOOL LookupDone = FALSE;
@@ -51,6 +52,26 @@ static BOOL FillRandomBytes(PVOID OutBuffer, SIZE_T Length) {
     }
     return TRUE;
 }
+#else
+/* POSIX: the kernel CSPRNG via getrandom(2). Short reads (the urandom source
+ * caps a call at 256 bytes) and EINTR are expected, so loop. No fallback to
+ * rand() on failure -- same contract as the Windows path. */
+#include <sys/random.h>
+
+static BOOL FillRandomBytes(PVOID OutBuffer, SIZE_T Length) {
+    PBYTE Cursor = (PBYTE)OutBuffer;
+    while (Length > 0) {
+        ssize_t n = getrandom(Cursor, Length, 0);
+        if (n < 0) {
+            if (errno == EINTR) { continue; }
+            return FALSE;
+        }
+        Cursor += n;
+        Length -= (SIZE_T)n;
+    }
+    return TRUE;
+}
+#endif
 
 /* Scalar repeating-key XOR: walks the key in blocks so the hot loop has no
  * per-byte modulo (integer division). Also the fallback without SSE2. */
@@ -102,7 +123,11 @@ static void Xor(PBYTE data, SIZE_T dataLen, PBYTE key, SIZE_T keyLen) {
 #if defined(XOR_HAVE_SSE2) || defined(XOR_SSE2_RUNTIME)
     if (keyLen <= 4096 && dataLen >= 16
 #ifdef XOR_SSE2_RUNTIME
+#ifdef _WIN32
         && IsProcessorFeaturePresent(PF_XMMI64_INSTRUCTIONS_AVAILABLE)
+#else
+        && __builtin_cpu_supports("sse2")
+#endif
 #endif
     ) {
         if (XorSse2(data, dataLen, key, keyLen)) { return; }
